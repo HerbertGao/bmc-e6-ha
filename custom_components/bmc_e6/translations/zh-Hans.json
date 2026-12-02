@@ -26,15 +26,33 @@
           "base_url": "云端地址",
           "push_secret": "推送密钥"
         }
+      },
+      "reauth_phone": {
+        "title": "需要重新认证",
+        "description": "将发送一条短信验证码，用于刷新 Remot 云端会话。",
+        "data": {
+          "phone": "手机号"
+        }
+      },
+      "reauth_code": {
+        "title": "输入短信验证码",
+        "description": "填写刚收到的验证码。",
+        "data": {
+          "code": "验证码"
+        }
       }
     },
     "error": {
       "invalid_name": "应为形如 BMC_E5xxxx 或 BMC_E6xxxx 的名称。",
       "invalid_pem": "不是 Base64 编码的 RSA-1024 PKCS#1 私钥。请按 tools/README.md 从你自己的 App 中提取。",
-      "cloud_incomplete": "五个云端字段要么全填，要么全留空。"
+      "cloud_incomplete": "五个云端字段要么全填，要么全留空。",
+      "invalid_phone": "只能填数字，长度 6–15 位。",
+      "sms_failed": "云端拒绝发送短信，请稍后再试。",
+      "code_failed": "验证码错误或已过期。"
     },
     "abort": {
-      "not_supported": "该设备不是受支持的 BMC E5/E6 呼吸机。"
+      "not_supported": "该设备不是受支持的 BMC E5/E6 呼吸机。",
+      "cloud_not_configured": "请先完成云端备份配置（access token、序列号、base URL）。"
     }
   },
   "entity": {
@@ -112,12 +130,6 @@
     },
     "abort": {
       "cloud_not_configured": "请先完成云端备份配置（access token、序列号、base URL）。"
-    }
-  },
-  "issues": {
-    "cloud_auth": {
-      "title": "云端需要重新认证",
-      "description": "云端拒绝了已保存的 token，评分通道已暂停。打开该集成的“配置”运行短信登录即可换到新的 token。"
     }
   }
 }

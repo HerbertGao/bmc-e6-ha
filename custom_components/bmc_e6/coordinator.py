@@ -30,9 +30,6 @@ BACKFILL_INTERVAL = timedelta(seconds=20)
 BLE_INTERVAL = timedelta(hours=1)
 
 
-CLOUD_AUTH_ISSUE = "cloud_auth"
-
-
 def _is_auth_error(cloud_error: str) -> bool:
     """True for the failures that mean "our tokens are dead", not "cloud is down"."""
     return (
@@ -44,22 +41,6 @@ def _is_auth_error(cloud_error: str) -> bool:
     )
 
 
-def _cloud_issue(hass, target_name: str, *, create: bool) -> None:
-    from homeassistant.helpers import issue_registry as ir
-
-    issue_id = f"{CLOUD_AUTH_ISSUE}_{target_name}"
-    if create:
-        ir.async_create_issue(
-            hass, DOMAIN, issue_id,
-            is_fixable=False,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key=CLOUD_AUTH_ISSUE,
-            translation_placeholders={"name": target_name},
-        )
-    else:
-        ir.async_delete_issue(hass, DOMAIN, issue_id)
-
-
 class BmcE6Coordinator(DataUpdateCoordinator):
     """Owns the daily incremental download and merges all three data sources.
 
@@ -67,7 +48,15 @@ class BmcE6Coordinator(DataUpdateCoordinator):
     mini_ble (pushed by the mini agent webhook). Records dedupe by recordNo.
     """
 
-    def __init__(self, hass: HomeAssistant, target_name: str, pem_path: str, cloud_client=None, store=None) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        target_name: str,
+        pem_path: str,
+        cloud_client=None,
+        store=None,
+        config_entry=None,
+    ) -> None:
         super().__init__(
             hass,
             _LOGGER,
@@ -78,6 +67,7 @@ class BmcE6Coordinator(DataUpdateCoordinator):
         self._pem_path = pem_path
         self._cloud = cloud_client
         self._store = store
+        self._config_entry = config_entry
         # The integration is always BLE-enabled (target_name is required in the
         # config flow); cloud is a backup/report channel. Never infer "cloud only"
         # from an empty record set (first boot / BLE not yet fetched).
@@ -129,15 +119,13 @@ class BmcE6Coordinator(DataUpdateCoordinator):
             try:
                 await self._cloud.ensure_auth()
                 cloud_metrics = await self._cloud.pick_report()
-                _cloud_issue(self.hass, self.target_name, create=False)
             except Exception as ex:  # cloud is a backup channel; never block BLE
                 cloud_error = f"{type(ex).__name__}: {ex}"
                 _LOGGER.warning("Remot cloud fetch failed: %s", cloud_error)
-                if _is_auth_error(cloud_error):
-                    # A stale refresh token shows up as a bare HTTP 500 from the
-                    # vendor, which reads like an outage. Tell the user it needs
-                    # re-authentication instead of leaving it in the log.
-                    _cloud_issue(self.hass, self.target_name, create=True)
+                if _is_auth_error(cloud_error) and self._config_entry is not None:
+                    # Official HA reauth repair (homeassistant / config_entry_reauth).
+                    # BLE keeps running; do not raise ConfigEntryAuthFailed here.
+                    self._config_entry.async_start_reauth(self.hass)
                 if not self._ble_enabled and self.data is None:
                     # Only a truly cloud-only FIRST refresh fails hard; later
                     # failures keep old data plus cloud_error (never fake success).
@@ -274,7 +262,6 @@ class BmcE6Coordinator(DataUpdateCoordinator):
         data["cloud"] = metrics
         data["cloud_error"] = None
         self.async_set_updated_data(data)
-        _cloud_issue(self.hass, self.target_name, create=False)
 
     def health_status(self) -> dict:
         age = None

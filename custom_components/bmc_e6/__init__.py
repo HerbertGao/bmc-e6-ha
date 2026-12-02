@@ -80,6 +80,7 @@ async def async_setup_entry(hass, entry) -> bool:
         pem_path=pem_path,
         cloud_client=cloud_client,
         store=Store(hass, 1, f"{DOMAIN}_{target_name}_cursor"),
+        config_entry=entry,
     )
     # Dedicated log file for this integration's BLE/cloud flow (easy to tail
     # without the noise of the main Home Assistant log). It can hold device
