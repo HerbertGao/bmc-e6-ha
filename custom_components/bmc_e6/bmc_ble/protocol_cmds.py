@@ -550,7 +550,7 @@ def pack_new_summary_info(fields: dict) -> bytes:
 def aes_payload_of(session_key: bytes, wire: bytes) -> dict:
     parsed = None
     # parse_wire needs n,d only for RSA; for AES they are unused if alg=5
-    return af.parse_wire(None, None, session_key, wire)  # type: ignore
+    return af.parse_wire(None, None, session_key, wire)
 
 
 def inspect_aes_send(session_key: bytes, wire: bytes) -> dict:

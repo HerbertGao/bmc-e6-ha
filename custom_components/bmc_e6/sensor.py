@@ -45,7 +45,9 @@ def _device_info(entry_id: str, coordinator: BmcE6Coordinator) -> DeviceInfo:
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator: BmcE6Coordinator = hass.data[DOMAIN][entry.entry_id]
-    entities = [BmcE6MetricSensor(coordinator, entry.entry_id, *spec) for spec in _SENSORS]
+    entities: list[SensorEntity] = [
+        BmcE6MetricSensor(coordinator, entry.entry_id, *spec) for spec in _SENSORS
+    ]
     entities.append(BmcE6CloudScoreSensor(coordinator, entry.entry_id))
     async_add_entities(entities)
 

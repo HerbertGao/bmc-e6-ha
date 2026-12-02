@@ -49,6 +49,8 @@ async def _handle(hass: HomeAssistant, _webhook_id: str, request) -> web.Respons
         # Never return target_name: it carries the device serial.
         return web.json_response({k: health.get(k) for k in ("ok", "cursor", "last_success_age_s")})
 
+    if not isinstance(body, dict):
+        return web.json_response({"ok": False, "error": "object_required"}, status=400)
     records = body.get("records")
     if not isinstance(target_name, str) or not target_name:
         return web.json_response({"ok": False, "error": "target_name_required"}, status=400)

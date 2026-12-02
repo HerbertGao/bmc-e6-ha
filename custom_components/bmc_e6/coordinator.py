@@ -6,6 +6,7 @@ import logging
 import os
 import time
 from datetime import timedelta
+from pathlib import Path
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -186,10 +187,10 @@ class BmcE6Coordinator(DataUpdateCoordinator):
 
             from .bmc_ble.client import E6BleClient
 
-            infos = async_discovered_service_info(self.hass)
+            infos = list(async_discovered_service_info(self.hass))
             _LOGGER.info("BT discovered %d devices", len(infos))
             scanner = async_get_scanner(self.hass)
-            ble = E6BleClient(self.target_name, self._pem_path)
+            ble = E6BleClient(self.target_name, Path(self._pem_path))
             result = await ble.download(
                 self._cursor, scanner=scanner, client_factory=HaBleakClientWrapper,
                 # The device-information strings never change; read them once.
