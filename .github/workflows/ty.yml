@@ -1,0 +1,44 @@
+name: ty
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ty-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    name: ty 1.0.0 (py3.13 + Home Assistant)
+    runs-on: ubuntu-latest
+    # Unit tests already run on 3.13 and 3.14; type-check once on 3.13 with matching --python-version.
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Create Python environment (Home Assistant + integration deps)
+        run: |
+          uv venv .venv --python 3.13
+          uv pip install --python .venv/bin/python \
+            homeassistant \
+            cryptography \
+            bleak \
+            pycryptodome
+
+      - name: Run ty (pinned 1.0.0)
+        run: |
+          uvx ty@1.0.0 check custom_components/bmc_e6 --python .venv

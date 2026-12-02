@@ -1,0 +1,21 @@
+[project]
+name = "bmc-e6-ha"
+version = "0.1.0"
+requires-python = ">=3.13"
+description = "Home Assistant custom integration for BMC E5/E6 ventilators (type-check metadata only)."
+
+[tool.ty]
+src = { include = ["custom_components/bmc_e6"] }
+
+[tool.ty.environment]
+python-version = "3.13"
+
+# Home Assistant entity platforms use @property for state; ty flags base-class override noise.
+[[tool.ty.overrides]]
+include = [
+    "custom_components/bmc_e6/sensor.py",
+    "custom_components/bmc_e6/binary_sensor.py",
+]
+
+[tool.ty.overrides.rules]
+incompatible-property-override = "ignore"
