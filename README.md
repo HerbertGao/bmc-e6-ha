@@ -68,7 +68,7 @@ E6 已实机验证（B25A Plus）；E5 协议同源，未在任何 E5 机器上�
 | `score_title` / `score_summary` | 云端分析报告标题与摘要 |
 | `record_date` | 报告对应的日历日（日报接口返回） |
 | `record_no` | 与设备摘要一致的记录序号（云端字段或按 `record_date` 在本地缓存中唯一匹配；无法匹配时不出现） |
-| `report_key` | 稳定去重键：有报告日为 `day:YYYY-MM-DD`，首页卡片兜底为 `card` |
+| `report_key` | 稳定去重键：仅在有报告日时出现，值为 `day:YYYY-MM-DD`；无日期（如部分卡片兜底）时不出现该属性 |
 | `report_id` | 云端报告 ID（接口返回时出现） |
 | `source` | 评分数据来源通道：`day`（按日 ventilator/report API）或 `card`（首页卡片兜底），**不是** BLE 摘要的 `ble` / `cloud` / `mini_ble` |
 | `polled_at` | 本次云端拉取时间 |

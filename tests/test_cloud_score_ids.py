@@ -13,8 +13,8 @@ class ReportKeyTests(unittest.TestCase):
     def test_day_key(self):
         self.assertEqual(cloud.report_key_for("day", "2026-11-10"), "day:2026-11-10")
 
-    def test_card_fallback(self):
-        self.assertEqual(cloud.report_key_for("card", None), "card")
+    def test_no_date_means_no_report_key(self):
+        self.assertIsNone(cloud.report_key_for("card", None))
 
 
 class MatchRecordNoTests(unittest.TestCase):
@@ -57,6 +57,14 @@ class MatchRecordNoTests(unittest.TestCase):
         attrs = cloud.build_cloud_score_attributes(None, None)
         self.assertNotIn("record_no", attrs)
         self.assertIsNone(attrs["score_title"])
+
+    def test_card_without_date_omits_report_key(self):
+        attrs = cloud.build_cloud_score_attributes(
+            {"source": "card", "score": 80, "record_date": None},
+            {},
+        )
+        self.assertNotIn("report_key", attrs)
+        self.assertEqual(attrs["source"], "card")
 
 
 class MetricsFromDayIdTests(unittest.TestCase):

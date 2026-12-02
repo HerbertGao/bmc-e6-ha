@@ -105,8 +105,6 @@ def report_key_for(source: str | None, record_date) -> str | None:
     day = normalize_record_day(record_date)
     if day:
         return f"day:{day}"
-    if source == "card":
-        return "card"
     return None
 
 
@@ -369,7 +367,7 @@ class RemotCloudClient:
             "record_date": None,
             "record_no": None,
             "report_id": report_id_from_cloud({"baseInfo": d, "scoreInfo": score}),
-            "report_key": report_key_for("card", None),
+            "report_key": report_key_for("card", d.get("recordDate")),
             "serial_last4": str(d.get("serial") or "")[-4:],
             "ahi": float(d["ahi"]) if d.get("ahi") is not None else None,
             "treat_time_s": int(treat),

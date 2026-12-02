@@ -118,7 +118,7 @@ class PickReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(m["ahi"], 2.2)
         self.assertEqual(m["score"], 80)
         self.assertEqual(m["score_summary"], "卡片")
-        self.assertEqual(m["report_key"], "card")
+        self.assertIsNone(m.get("report_key"))
         self.assertIsNone(m.get("record_no"))
 
     async def test_day_http_401_raises(self):
