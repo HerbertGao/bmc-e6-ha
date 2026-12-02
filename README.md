@@ -61,6 +61,19 @@ E6 已实机验证（B25A Plus）；E5 协议同源，未在任何 E5 机器上�
 | `sensor.bmc_spo2_time_min` | 血氧记录时长 | min |
 | `sensor.bmc_cloud_score` | 云端夜间评分（属性带报告标题与摘要） | — |
 
+云端评分实体额外属性（与治疗指标实体不同，见下文 `source` 说明）：
+
+| 属性 | 含义 |
+| --- | --- |
+| `score_title` / `score_summary` | 云端分析报告标题与摘要 |
+| `record_date` | 报告对应的日历日（日报接口返回） |
+| `record_no` | 与设备摘要一致的记录序号（云端字段或按 `record_date` 在本地缓存中唯一匹配；无法匹配时不出现） |
+| `report_key` | 稳定去重键：有报告日为 `day:YYYY-MM-DD`，首页卡片兜底为 `card` |
+| `report_id` | 云端报告 ID（接口返回时出现） |
+| `source` | 评分数据来源通道：`day`（按日 ventilator/report API）或 `card`（首页卡片兜底），**不是** BLE 摘要的 `ble` / `cloud` / `mini_ble` |
+| `polled_at` | 本次云端拉取时间 |
+| `ahi` / `treat_time_h` / `leak_avg` / `spo2_avg` | 报告中附带的基础指标，便于对照 |
+
 ### 属性
 
 每日汇总记录的信息远多于每个指标一个数字。其余字段作为**属性**挂在对应实体上，属性名就是
@@ -101,7 +114,8 @@ BLE 实体展示**最近一条有治疗数据的记录**。设备会在日期边
 
 - `record_no` / `record_date`：数值**来自**哪条记录
 - `newest_record_no` / `newest_record_date`：设备当前的**最新**记录，可能仍为空
-- `source`：`ble` / `cloud` / `mini_ble`
+- `source`（治疗类传感器）：摘要是从哪条通道并入集成的——`ble`（本机 BLE 抓取）、`cloud`（云端备份写入的摘要，若有）、`mini_ble`（mini_agent webhook）
+- `source`（`sensor.bmc_cloud_score`）：评分报告从云端哪条 API 拉到——`day`（日报告）或 `card`（卡片兜底）；与上列**不是同一套枚举**
 
 ## 安装
 

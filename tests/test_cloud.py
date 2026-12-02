@@ -85,6 +85,8 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(m["score_title"], "良好")
         self.assertEqual(m["score_summary"], "报告摘要")
         self.assertEqual(m["serial_last4"], "N123")
+        self.assertIsNone(m["record_no"])
+        self.assertEqual(m["report_key"], "day:2026-11-10")
 
     def test_metrics_empty_returns_none(self):
         self.assertIsNone(cloud.metrics_from_day({"success": False}))
@@ -116,6 +118,8 @@ class PickReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(m["ahi"], 2.2)
         self.assertEqual(m["score"], 80)
         self.assertEqual(m["score_summary"], "卡片")
+        self.assertEqual(m["report_key"], "card")
+        self.assertIsNone(m.get("record_no"))
 
     async def test_day_http_401_raises(self):
         sess = FakeSession([("GET", "/api2/ventilator/report/day", {"success": False}, 401)])

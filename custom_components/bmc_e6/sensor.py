@@ -7,6 +7,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .attributes import extra_attrs
+from .cloud import build_cloud_score_attributes
 from .coordinator import BmcE6Coordinator
 # key, summary field, unit transformer, icon, native unit, device class
 _SENSORS = (
@@ -77,18 +78,8 @@ class BmcE6CloudScoreSensor(CoordinatorEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict:
-        c = self._cloud
-        return {
-            "score_title": c.get("score_title"),
-            "score_summary": c.get("score_summary"),
-            "record_date": c.get("record_date"),
-            "ahi": c.get("ahi"),
-            "treat_time_h": c.get("treat_time_h"),
-            "leak_avg": c.get("leak_avg"),
-            "spo2_avg": c.get("spo2_avg"),
-            "source": c.get("source"),
-            "polled_at": c.get("polled_at"),
-        }
+        records = (self.coordinator.data or {}).get("records")
+        return build_cloud_score_attributes(self._cloud, records)
 
 
 class BmcE6MetricSensor(CoordinatorEntity, SensorEntity):
