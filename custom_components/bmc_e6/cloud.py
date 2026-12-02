@@ -240,6 +240,32 @@ def metrics_from_day(body: dict) -> dict | None:
     }
 
 
+def metrics_from_card(data: dict) -> dict:
+    """Map /api2/home/card/info data payload to flat metrics (card fallback)."""
+    treat = data.get("treatTime") or 0
+    score = data.get("scoreInfo") or {}
+    record_date = data.get("recordDate")
+    record_no = record_no_from_cloud_base(data)
+    report_id = report_id_from_cloud({"baseInfo": data, "scoreInfo": score})
+    report_key = report_key_for("card", record_date)
+    return {
+        "record_date": record_date,
+        "record_no": record_no,
+        "report_id": report_id,
+        "report_key": report_key,
+        "serial_last4": str(data.get("serial") or "")[-4:],
+        "ahi": float(data["ahi"]) if data.get("ahi") is not None else None,
+        "treat_time_s": int(treat),
+        "treat_time_h": round(int(treat) / 3600, 2),
+        "leak_avg": data.get("leakAvg"),
+        "spo2_avg": data.get("spo2Avg"),
+        "score": score.get("totalScore"),
+        "score_title": score.get("summaryTitle"),
+        "score_summary": score.get("summary"),
+        "polled_at": datetime.now(TZ).isoformat(),
+    }
+
+
 class RemotCloudClient:
     """Async Remot cloud client. session must be aiohttp-like (get/post async CM)."""
 
@@ -360,23 +386,6 @@ class RemotCloudClient:
         if not card.get("success") or not isinstance(card.get("data"), dict) or not card["data"]:
             # A failed card response must not masquerade as a normal card result.
             raise RuntimeError(f"cloud card fallback failed: code={card.get('code')} msg={card.get('msg')}")
-        d = card["data"]
-        treat = d.get("treatTime") or 0
-        score = d.get("scoreInfo") or {}
-        return {
-            "record_date": None,
-            "record_no": None,
-            "report_id": report_id_from_cloud({"baseInfo": d, "scoreInfo": score}),
-            "report_key": report_key_for("card", d.get("recordDate")),
-            "serial_last4": str(d.get("serial") or "")[-4:],
-            "ahi": float(d["ahi"]) if d.get("ahi") is not None else None,
-            "treat_time_s": int(treat),
-            "treat_time_h": round(int(treat) / 3600, 2),
-            "leak_avg": d.get("leakAvg"),
-            "spo2_avg": d.get("spo2Avg"),
-            "score": score.get("totalScore"),
-            "score_title": score.get("summaryTitle"),
-            "score_summary": score.get("summary"),
-            "source": "card",
-            "polled_at": datetime.now(TZ).isoformat(),
-        }
+        m = metrics_from_card(card["data"])
+        m["source"] = "card"
+        return m

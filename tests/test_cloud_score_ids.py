@@ -67,6 +67,53 @@ class MatchRecordNoTests(unittest.TestCase):
         self.assertEqual(attrs["source"], "card")
 
 
+class MetricsFromCardTests(unittest.TestCase):
+    def test_card_with_record_date(self):
+        m = cloud.metrics_from_card({
+            "serial": "SN123",
+            "recordDate": "2026-11-12",
+            "ahi": 2.0,
+            "treatTime": 1800,
+            "scoreInfo": {"totalScore": 75, "summaryTitle": "一般", "summary": "摘要"},
+        })
+        self.assertEqual(m["record_date"], "2026-11-12")
+        self.assertEqual(m["report_key"], "day:2026-11-12")
+        self.assertIsNone(m["record_no"])
+
+    def test_card_record_no_from_payload(self):
+        m = cloud.metrics_from_card({
+            "recordDate": "2026-11-12",
+            "recordNo": 52,
+            "ahi": 1.0,
+            "treatTime": 100,
+            "scoreInfo": {},
+        })
+        self.assertEqual(m["record_no"], 52)
+
+    def test_card_date_matches_cached_summary_in_attrs(self):
+        cloud_metrics = cloud.metrics_from_card({
+            "recordDate": "2026-11-12",
+            "ahi": 1.0,
+            "treatTime": 3600,
+            "scoreInfo": {"totalScore": 90},
+        })
+        cloud_metrics["source"] = "card"
+        recs = {52: {"recordNo": 52, "recordDate": "2026-11-12", "treatTime": 3600}}
+        attrs = cloud.build_cloud_score_attributes(cloud_metrics, recs)
+        self.assertEqual(attrs["record_date"], "2026-11-12")
+        self.assertEqual(attrs["report_key"], "day:2026-11-12")
+        self.assertEqual(attrs["record_no"], 52)
+
+    def test_card_without_date(self):
+        m = cloud.metrics_from_card({
+            "ahi": 2.2,
+            "treatTime": 1800,
+            "scoreInfo": {"totalScore": 80},
+        })
+        self.assertIsNone(m["record_date"])
+        self.assertIsNone(m["report_key"])
+
+
 class MetricsFromDayIdTests(unittest.TestCase):
     def test_record_no_from_baseinfo_when_present(self):
         body = {
