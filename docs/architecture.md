@@ -24,7 +24,7 @@
 | `sensor.bmc_vt_avg` | 平均潮气量 | mL |
 | `sensor.bmc_mv_avg` | 平均分钟通气量 | L/min |
 | `sensor.bmc_rr_avg` | 平均呼吸频率 | breaths/min |
-| `sensor.bmc_cloud_score` | 云端夜间评分 | — |
+| `sensor.bmc_cloud_score` | 云端夜间评分（`report_key` / 可选 `record_no`） | — |
 
 BLE 实体显示的是**最近一条有治疗数据的记录**。设备会提前建立下一天的空记录，取最新记录会让所有指标
 显示 0，因此空记录被跳过。`record_no` / `record_date` 标明数值来源，`newest_record_no` /

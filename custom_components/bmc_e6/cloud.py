@@ -90,6 +90,112 @@ async def login_with_sms_code(session, base_url: str, phone: str, code: str,
     return data
 
 
+def normalize_record_day(record_date) -> str | None:
+    """YYYY-MM-DD slice used to line up cloud reports with device summaries."""
+    if record_date is None:
+        return None
+    text = str(record_date).strip()
+    if len(text) >= 10:
+        return text[:10]
+    return text or None
+
+
+def report_key_for(source: str | None, record_date) -> str | None:
+    """Stable dedupe key for cloud score rows (OpenHealthRouter and similar)."""
+    day = normalize_record_day(record_date)
+    if day:
+        return f"day:{day}"
+    return None
+
+
+def _int_record_no(value) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        no = int(value)
+    except (TypeError, ValueError):
+        return None
+    if 0 <= no <= 0xFFFFFFFF:
+        return no
+    return None
+
+
+def record_no_from_cloud_base(base: dict) -> int | None:
+    """recordNo when the day-report API includes it (not present on all builds)."""
+    for key in ("recordNo", "record_no"):
+        got = _int_record_no(base.get(key))
+        if got is not None:
+            return got
+    return None
+
+
+def report_id_from_cloud(data: dict) -> str | int | None:
+    """Opaque cloud report id when the API exposes one."""
+    for container in (data, data.get("baseInfo") or {}, data.get("scoreInfo") or {}):
+        if not isinstance(container, dict):
+            continue
+        for key in ("reportId", "report_id", "id"):
+            val = container.get(key)
+            if val is not None and val != "":
+                return val
+    return None
+
+
+def match_record_no_by_date(records: dict, record_date) -> int | None:
+    """Match a cloud report day to a cached device summary by record_date only."""
+    day = normalize_record_day(record_date)
+    if not day or not records:
+        return None
+    hits: list[tuple[int, dict]] = []
+    for no, rec in records.items():
+        if not isinstance(rec, dict):
+            continue
+        if normalize_record_day(rec.get("recordDate")) != day:
+            continue
+        hits.append((no, rec))
+    if not hits:
+        return None
+    if len(hits) == 1:
+        rec = hits[0][1]
+        return _int_record_no(rec.get("recordNo")) or hits[0][0]
+    with_therapy = [h for h in hits if (h[1].get("treatTime") or 0) > 0]
+    if len(with_therapy) == 1:
+        rec = with_therapy[0][1]
+        return _int_record_no(rec.get("recordNo")) or with_therapy[0][0]
+    return None
+
+
+def build_cloud_score_attributes(cloud: dict | None, records: dict | None) -> dict:
+    """Attributes for sensor.bmc_cloud_score (pure; safe when cloud is empty/unavailable)."""
+    c = cloud or {}
+    recs = records if isinstance(records, dict) else {}
+    attrs = {
+        "score_title": c.get("score_title"),
+        "score_summary": c.get("score_summary"),
+        "record_date": c.get("record_date"),
+        "ahi": c.get("ahi"),
+        "treat_time_h": c.get("treat_time_h"),
+        "leak_avg": c.get("leak_avg"),
+        "spo2_avg": c.get("spo2_avg"),
+        "source": c.get("source"),
+        "polled_at": c.get("polled_at"),
+    }
+    record_no = _int_record_no(c.get("record_no"))
+    if record_no is None:
+        record_no = match_record_no_by_date(recs, c.get("record_date"))
+    if record_no is not None:
+        attrs["record_no"] = record_no
+    report_key = c.get("report_key")
+    if report_key is None:
+        report_key = report_key_for(c.get("source"), c.get("record_date"))
+    if report_key is not None:
+        attrs["report_key"] = report_key
+    report_id = c.get("report_id")
+    if report_id is not None:
+        attrs["report_id"] = report_id
+    return attrs
+
+
 def metrics_from_day(body: dict) -> dict | None:
     """Map a /api2/ventilator/report/day response to flat metrics (None if empty)."""
     if not body.get("success"):
@@ -100,8 +206,15 @@ def metrics_from_day(body: dict) -> dict | None:
     if not base.get("recordDate") and base.get("ahi") is None and not base.get("treatTime"):
         return None
     treat = base.get("treatTime") or 0
+    record_date = base.get("recordDate")
+    record_no = record_no_from_cloud_base(base)
+    report_id = report_id_from_cloud(data)
+    report_key = report_key_for("day", record_date)
     return {
-        "record_date": base.get("recordDate"),
+        "record_date": record_date,
+        "record_no": record_no,
+        "report_id": report_id,
+        "report_key": report_key,
         "serial_last4": str(base.get("serial") or "")[-4:],
         "ahi": float(base["ahi"]) if base.get("ahi") is not None else None,
         "treat_time_s": int(treat),
@@ -123,6 +236,32 @@ def metrics_from_day(body: dict) -> dict | None:
         "score_title": score.get("summaryTitle"),
         "score_summary": score.get("summary"),
         "device_mode": base.get("deviceMode"),
+        "polled_at": datetime.now(TZ).isoformat(),
+    }
+
+
+def metrics_from_card(data: dict) -> dict:
+    """Map /api2/home/card/info data payload to flat metrics (card fallback)."""
+    treat = data.get("treatTime") or 0
+    score = data.get("scoreInfo") or {}
+    record_date = data.get("recordDate")
+    record_no = record_no_from_cloud_base(data)
+    report_id = report_id_from_cloud({"baseInfo": data, "scoreInfo": score})
+    report_key = report_key_for("card", record_date)
+    return {
+        "record_date": record_date,
+        "record_no": record_no,
+        "report_id": report_id,
+        "report_key": report_key,
+        "serial_last4": str(data.get("serial") or "")[-4:],
+        "ahi": float(data["ahi"]) if data.get("ahi") is not None else None,
+        "treat_time_s": int(treat),
+        "treat_time_h": round(int(treat) / 3600, 2),
+        "leak_avg": data.get("leakAvg"),
+        "spo2_avg": data.get("spo2Avg"),
+        "score": score.get("totalScore"),
+        "score_title": score.get("summaryTitle"),
+        "score_summary": score.get("summary"),
         "polled_at": datetime.now(TZ).isoformat(),
     }
 
@@ -247,20 +386,6 @@ class RemotCloudClient:
         if not card.get("success") or not isinstance(card.get("data"), dict) or not card["data"]:
             # A failed card response must not masquerade as a normal card result.
             raise RuntimeError(f"cloud card fallback failed: code={card.get('code')} msg={card.get('msg')}")
-        d = card["data"]
-        treat = d.get("treatTime") or 0
-        score = d.get("scoreInfo") or {}
-        return {
-            "record_date": None,
-            "serial_last4": str(d.get("serial") or "")[-4:],
-            "ahi": float(d["ahi"]) if d.get("ahi") is not None else None,
-            "treat_time_s": int(treat),
-            "treat_time_h": round(int(treat) / 3600, 2),
-            "leak_avg": d.get("leakAvg"),
-            "spo2_avg": d.get("spo2Avg"),
-            "score": score.get("totalScore"),
-            "score_title": score.get("summaryTitle"),
-            "score_summary": score.get("summary"),
-            "source": "card",
-            "polled_at": datetime.now(TZ).isoformat(),
-        }
+        m = metrics_from_card(card["data"])
+        m["source"] = "card"
+        return m
