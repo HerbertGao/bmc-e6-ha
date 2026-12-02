@@ -33,7 +33,81 @@ def _valid_target_name(name: str) -> bool:
     return bool(_NAME_RE.match(name)) and model_from_name(name) is not None
 
 
-class BmcE6ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+def _tokens_after_sms_login(cloud: dict, data: dict) -> dict:
+    tokens = dict(cloud)
+    tokens.update({
+        "access_token": data["accessToken"],
+        "refresh_token": data["refreshToken"],
+        "expires_in": data.get("expiresIn"),
+        "token_refreshed_at": now_iso(),
+    })
+    tokens.setdefault("client_id", "app_ios")
+    tokens.setdefault("terminal", "app_ios")
+    tokens.setdefault("terminal_version", "1.01.02")
+    return tokens
+
+
+class _CloudSmsLoginMixin:
+    """Phone → SMS code login shared by options flow and config reauth."""
+
+    def __init_subclass__(cls, **kwargs):
+        # ConfigFlow/OptionsFlow consume flow keywords (e.g. domain=); do not forward.
+        super().__init_subclass__()
+
+    _phone: str | None = None
+
+    def _phone_schema(self):
+        return vol.Schema({vol.Required(CONF_PHONE): str})
+
+    def _entry_cloud(self, entry) -> dict:
+        return dict(entry.data.get(CONF_CLOUD_TOKENS) or {})
+
+    async def _apply_cloud_tokens(self, entry, tokens: dict) -> None:
+        coordinator = (self.hass.data.get(DOMAIN) or {}).get(entry.entry_id)
+        if coordinator is not None:
+            await coordinator.async_apply_cloud_tokens(tokens)
+
+    async def _sms_phone_step(self, user_input, cloud: dict, *, step_id: str, code_step):
+        errors: dict = {}
+        if user_input is not None:
+            phone = str(user_input.get(CONF_PHONE) or "").strip()
+            if not phone.isdigit() or not 6 <= len(phone) <= 15:
+                errors[CONF_PHONE] = "invalid_phone"
+            else:
+                try:
+                    await send_login_sms(
+                        async_get_clientsession(self.hass), cloud["base_url"], phone, cloud
+                    )
+                except Exception:  # never surface the phone or the raw response
+                    errors["base"] = "sms_failed"
+                else:
+                    self._phone = phone
+                    return await code_step()
+        return self.async_show_form(
+            step_id=step_id, data_schema=self._phone_schema(), errors=errors
+        )
+
+    async def _sms_code_step(self, user_input, cloud: dict, *, step_id: str, on_success):
+        errors: dict = {}
+        if user_input is not None:
+            code = str(user_input.get("code") or "").strip()
+            try:
+                data = await login_with_sms_code(
+                    async_get_clientsession(self.hass), cloud["base_url"],
+                    self._phone or "", code, cloud["terminal_id"], cloud,
+                )
+            except Exception:
+                errors["base"] = "code_failed"
+            else:
+                return await on_success(_tokens_after_sms_login(cloud, data))
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=vol.Schema({vol.Required("code"): str}),
+            errors=errors,
+        )
+
+
+class BmcE6ConfigFlow(config_entries.ConfigFlow, _CloudSmsLoginMixin, domain=DOMAIN):
     """Discovery picks the ventilator; user supplies the protocol key once."""
 
     VERSION = 1
@@ -142,8 +216,37 @@ class BmcE6ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                                                 "Optional push secret turns on the mini-agent webhook."
                                     })
 
+    async def async_step_reauth(self, entry_data=None):
+        """Start official reauthentication when cloud tokens expire."""
+        entry = self._get_reauth_entry()
+        cloud = self._entry_cloud(entry)
+        if not cloud.get("base_url") or not cloud.get("terminal_id"):
+            return self.async_abort(reason="cloud_not_configured")
+        return await self.async_step_reauth_phone()
 
-class BmcE6OptionsFlow(config_entries.OptionsFlow):
+    async def async_step_reauth_phone(self, user_input=None):
+        entry = self._get_reauth_entry()
+        return await self._sms_phone_step(
+            user_input, self._entry_cloud(entry),
+            step_id="reauth_phone", code_step=self.async_step_reauth_code,
+        )
+
+    async def _reauth_finish(self, tokens: dict):
+        entry = self._get_reauth_entry()
+        await self._apply_cloud_tokens(entry, tokens)
+        return self.async_update_and_abort(
+            entry, data_updates={CONF_CLOUD_TOKENS: tokens},
+        )
+
+    async def async_step_reauth_code(self, user_input=None):
+        entry = self._get_reauth_entry()
+        return await self._sms_code_step(
+            user_input, self._entry_cloud(entry),
+            step_id="reauth_code", on_success=self._reauth_finish,
+        )
+
+
+class BmcE6OptionsFlow(config_entries.OptionsFlow, _CloudSmsLoginMixin):
     """Re-authenticate the cloud channel with an SMS code.
 
     Manual trigger only: the flow sends one SMS when the user asks for it, then
@@ -155,71 +258,23 @@ class BmcE6OptionsFlow(config_entries.OptionsFlow):
         self._entry = entry
         self._phone: str | None = None
 
-    def _cloud(self) -> dict:
-        return dict(self._entry.data.get(CONF_CLOUD_TOKENS) or {})
-
-    def _phone_schema(self):
-        return vol.Schema({vol.Required(CONF_PHONE): str})
-
     async def async_step_init(self, user_input=None):
-        cloud = self._cloud()
+        cloud = self._entry_cloud(self._entry)
         if not cloud.get("base_url") or not cloud.get("terminal_id"):
             return self.async_abort(reason="cloud_not_configured")
-        errors: dict = {}
-        if user_input is not None:
-            phone = str(user_input.get(CONF_PHONE) or "").strip()
-            if not phone.isdigit() or not 6 <= len(phone) <= 15:
-                errors[CONF_PHONE] = "invalid_phone"
-            else:
-                try:
-                    await send_login_sms(
-                        async_get_clientsession(self.hass), cloud["base_url"], phone, cloud
-                    )
-                except Exception:  # never surface the phone or the raw response
-                    errors["base"] = "sms_failed"
-                else:
-                    self._phone = phone
-                    return await self.async_step_code()
-        return self.async_show_form(
-            step_id="init", data_schema=self._phone_schema(), errors=errors
+        return await self._sms_phone_step(
+            user_input, cloud, step_id="init", code_step=self.async_step_code,
         )
 
+    async def _options_finish(self, tokens: dict):
+        new_data = dict(self._entry.data)
+        new_data[CONF_CLOUD_TOKENS] = tokens
+        self.hass.config_entries.async_update_entry(self._entry, data=new_data)
+        await self._apply_cloud_tokens(self._entry, tokens)
+        return self.async_create_entry(title="", data={})
+
     async def async_step_code(self, user_input=None):
-        errors: dict = {}
-        cloud = self._cloud()
-        if user_input is not None:
-            code = str(user_input.get("code") or "").strip()
-            try:
-                data = await login_with_sms_code(
-                    async_get_clientsession(self.hass), cloud["base_url"],
-                    self._phone or "", code, cloud["terminal_id"], cloud,
-                )
-            except Exception:
-                errors["base"] = "code_failed"
-            else:
-                tokens = dict(cloud)
-                tokens.update({
-                    "access_token": data["accessToken"],
-                    "refresh_token": data["refreshToken"],
-                    "expires_in": data.get("expiresIn"),
-                    # Persist the issuance time: the proactive refresh reads it back
-                    # after a restart, and a stale stamp means a pointless refresh.
-                    "token_refreshed_at": now_iso(),
-                })
-                tokens.setdefault("client_id", "app_ios")
-                tokens.setdefault("terminal", "app_ios")
-                tokens.setdefault("terminal_version", "1.01.02")
-                new_data = dict(self._entry.data)
-                new_data[CONF_CLOUD_TOKENS] = tokens
-                self.hass.config_entries.async_update_entry(self._entry, data=new_data)
-                # Apply in place: a reload would re-run a full BLE round (~1 min)
-                # just to pick up a token pair.
-                coordinator = (self.hass.data.get(DOMAIN) or {}).get(self._entry.entry_id)
-                if coordinator is not None:
-                    await coordinator.async_apply_cloud_tokens(tokens)
-                return self.async_create_entry(title="", data={})
-        return self.async_show_form(
-            step_id="code",
-            data_schema=vol.Schema({vol.Required("code"): str}),
-            errors=errors,
+        return await self._sms_code_step(
+            user_input, self._entry_cloud(self._entry),
+            step_id="code", on_success=self._options_finish,
         )

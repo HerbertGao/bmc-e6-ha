@@ -26,15 +26,33 @@
           "base_url": "Cloud base URL",
           "push_secret": "Push secret"
         }
+      },
+      "reauth_phone": {
+        "title": "Reauthentication required",
+        "description": "Sends one SMS with a login code to refresh the Remot cloud session.",
+        "data": {
+          "phone": "Phone number"
+        }
+      },
+      "reauth_code": {
+        "title": "Enter the SMS code",
+        "description": "Enter the code that was just texted to you.",
+        "data": {
+          "code": "SMS code"
+        }
       }
     },
     "error": {
       "invalid_name": "Expected a name like BMC_E5xxxxxxxx or BMC_E6xxxxxxxx.",
       "invalid_pem": "Not a Base64-encoded RSA-1024 PKCS#1 private key. See tools/README.md to extract it from your own app.",
-      "cloud_incomplete": "Fill all five cloud fields, or leave them all empty."
+      "cloud_incomplete": "Fill all five cloud fields, or leave them all empty.",
+      "invalid_phone": "Digits only, 6-15 characters.",
+      "sms_failed": "The cloud refused to send an SMS. Try again later.",
+      "code_failed": "That code was rejected or expired."
     },
     "abort": {
-      "not_supported": "This device is not a supported BMC E5/E6 ventilator."
+      "not_supported": "This device is not a supported BMC E5/E6 ventilator.",
+      "cloud_not_configured": "Configure the cloud backup first (access token, serial, base URL)."
     }
   },
   "entity": {
@@ -97,12 +115,6 @@
     },
     "abort": {
       "cloud_not_configured": "Configure the cloud backup first (access token, serial, base URL)."
-    }
-  },
-  "issues": {
-    "cloud_auth": {
-      "title": "Cloud re-authentication needed",
-      "description": "The Remot cloud rejected the stored tokens, so the score channel is paused. Open the integration's options and run the SMS login to get a new token pair."
     }
   }
 }
