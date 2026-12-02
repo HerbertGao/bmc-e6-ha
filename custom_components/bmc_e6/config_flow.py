@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import re
+from typing import TYPE_CHECKING
 
 import voluptuous as vol
 from homeassistant import config_entries
@@ -23,6 +24,12 @@ from .const import (
 from .bmc_ble import auth_frames as af
 from .bmc_ble.client import is_supported_advertisement, model_from_name
 from .cloud import login_with_sms_code, now_iso, send_login_sms
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from homeassistant.config_entries import ConfigFlowResult
+    from homeassistant.core import HomeAssistant
 
 # The name reaches filesystem paths and store keys, so keep it to what a serial can
 # actually be: a crafted advertisement must not be able to break setup.
@@ -49,6 +56,21 @@ def _tokens_after_sms_login(cloud: dict, data: dict) -> dict:
 
 class _CloudSmsLoginMixin:
     """Phone → SMS code login shared by options flow and config reauth."""
+
+    if TYPE_CHECKING:
+        # Mixed into ConfigFlow / OptionsFlow; declare what shared helpers use.
+        hass: HomeAssistant
+
+        def async_show_form(
+            self,
+            *,
+            step_id: str | None = None,
+            data_schema: vol.Schema | None = None,
+            errors: dict[str, str] | None = None,
+            description_placeholders: Mapping[str, str] | None = None,
+            last_step: bool | None = None,
+            preview: str | None = None,
+        ) -> ConfigFlowResult: ...
 
     def __init_subclass__(cls, **kwargs):
         # ConfigFlow/OptionsFlow consume flow keywords (e.g. domain=); do not forward.
