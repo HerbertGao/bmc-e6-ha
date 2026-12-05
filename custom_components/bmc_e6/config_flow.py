@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import base64
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import voluptuous as vol
 from homeassistant import config_entries
@@ -30,10 +30,18 @@ if TYPE_CHECKING:
 
     from homeassistant.config_entries import ConfigFlowResult
     from homeassistant.core import HomeAssistant
+    from probatio.schema import Schema as FlowDataSchema
+else:
+    FlowDataSchema = object  # used only in cast() for HA probatio stubs vs runtime vol.Schema
 
 # The name reaches filesystem paths and store keys, so keep it to what a serial can
 # actually be: a crafted advertisement must not be able to break setup.
 _NAME_RE = re.compile(r"^BMC_E[56][A-Za-z0-9]{1,32}$")
+
+
+def _flow_schema(schema: vol.Schema) -> FlowDataSchema:
+    """Runtime stays voluptuous; HA 2026.12+ types async_show_form with probatio.Schema."""
+    return cast("FlowDataSchema", schema)
 
 
 def _valid_target_name(name: str) -> bool:
@@ -65,7 +73,7 @@ class _CloudSmsLoginMixin:
             self,
             *,
             step_id: str | None = None,
-            data_schema: vol.Schema | None = None,
+            data_schema: FlowDataSchema | None = None,
             errors: dict[str, str] | None = None,
             description_placeholders: Mapping[str, str] | None = None,
             last_step: bool | None = None,
@@ -106,7 +114,7 @@ class _CloudSmsLoginMixin:
                     self._phone = phone
                     return await code_step()
         return self.async_show_form(
-            step_id=step_id, data_schema=self._phone_schema(), errors=errors
+            step_id=step_id, data_schema=_flow_schema(self._phone_schema()), errors=errors
         )
 
     async def _sms_code_step(self, user_input, cloud: dict, *, step_id: str, on_success):
@@ -124,7 +132,7 @@ class _CloudSmsLoginMixin:
                 return await on_success(_tokens_after_sms_login(cloud, data))
         return self.async_show_form(
             step_id=step_id,
-            data_schema=vol.Schema({vol.Required("code"): str}),
+            data_schema=_flow_schema(vol.Schema({vol.Required("code"): str})),
             errors=errors,
         )
 
@@ -169,7 +177,7 @@ class BmcE6ConfigFlow(config_entries.ConfigFlow, _CloudSmsLoginMixin, domain=DOM
         schema = vol.Schema({
             vol.Required(CONF_TARGET_NAME): str,
         })
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors,
+        return self.async_show_form(step_id="user", data_schema=_flow_schema(schema), errors=errors,
                                     description_placeholders={
                                         "hint": "Advertisement name BMC_<serial>, e.g. BMC_E6xxxxxxxx (E5/E6 only)."
                                     })
@@ -197,7 +205,7 @@ class BmcE6ConfigFlow(config_entries.ConfigFlow, _CloudSmsLoginMixin, domain=DOM
                 TextSelectorConfig(type=TextSelectorType.PASSWORD)
             ),
         })
-        return self.async_show_form(step_id="credentials", data_schema=schema, errors=errors,
+        return self.async_show_form(step_id="credentials", data_schema=_flow_schema(schema), errors=errors,
                                     description_placeholders={
                                         "hint": "Base64-encoded PKCS#1 PEM (single line, see tools/ to encode)."
                                     })
@@ -232,7 +240,7 @@ class BmcE6ConfigFlow(config_entries.ConfigFlow, _CloudSmsLoginMixin, domain=DOM
                 TextSelectorConfig(type=TextSelectorType.PASSWORD)
             ),
         })
-        return self.async_show_form(step_id="cloud", data_schema=schema, errors=errors,
+        return self.async_show_form(step_id="cloud", data_schema=_flow_schema(schema), errors=errors,
                                     description_placeholders={
                                         "hint": "Optional Remot cloud backup: all five fields, or leave all empty for BLE only. "
                                                 "Optional push secret turns on the mini-agent webhook."

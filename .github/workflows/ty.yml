@@ -15,15 +15,15 @@ concurrency:
 
 jobs:
   typecheck:
-    name: ty 1.2.0 (py3.13 + Home Assistant)
+    name: ty 1.2.0 (py3.14 + Home Assistant)
     runs-on: ubuntu-latest
-    # Unit tests already run on 3.13 and 3.14; type-check once on 3.13 with matching --python-version.
+    # Unit tests run on 3.13 and 3.14; type-check once on 3.14 against current Home Assistant.
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Install uv
         uses: astral-sh/setup-uv@v6
@@ -32,7 +32,7 @@ jobs:
 
       - name: Create Python environment (Home Assistant + integration deps)
         run: |
-          uv venv .venv --python 3.13
+          uv venv .venv --python 3.14
           uv pip install --python .venv/bin/python \
             homeassistant \
             cryptography \
