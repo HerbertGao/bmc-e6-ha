@@ -8,7 +8,7 @@ description = "Home Assistant custom integration for BMC E5/E6 ventilators (type
 src = { include = ["custom_components/bmc_e6"] }
 
 [tool.ty.environment]
-python-version = "3.13"
+python-version = "3.14"
 
 # Home Assistant entity platforms use @property for state; ty flags base-class override noise.
 [[tool.ty.overrides]]
