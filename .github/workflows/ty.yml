@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   typecheck:
-    name: ty 1.2.0 (py3.14 + Home Assistant)
+    name: ty 1.4.0 (py3.14 + Home Assistant)
     runs-on: ubuntu-latest
     # Unit tests run on 3.13 and 3.14; type-check once on 3.14 against current Home Assistant.
     steps:
@@ -39,6 +39,6 @@ jobs:
             bleak \
             pycryptodome
 
-      - name: Run ty (pinned 1.2.0)
+      - name: Run ty (pinned 1.4.0)
         run: |
-          uvx ty@1.2.0 check custom_components/bmc_e6 --python .venv
+          uvx ty@1.4.0 check custom_components/bmc_e6 --python .venv
