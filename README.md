@@ -162,6 +162,11 @@ App 的刷新挤掉）。失效后评分实体会变成 `unavailable`，并在�
 
 另外：多天内只保留最新 730 条记录（`RECORD_CAP`），超出部分会被删掉。
 
+## HACS 升级与版本号
+
+未发布 GitHub Release 时，HACS 按 **commit** 判断是否有更新（与 `manifest.json` 里的 `version` 无关）。
+维护者发版方式见 [`docs/releasing.md`](docs/releasing.md)。
+
 ## 测试
 
 ```sh
