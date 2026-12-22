@@ -86,8 +86,20 @@ class _CloudSmsLoginMixin:
 
     _phone: str | None = None
 
-    def _phone_schema(self):
+    def _phone_schema(self, default: str | None = None):
+        if default:
+            return vol.Schema({vol.Required(CONF_PHONE, default=default): str})
         return vol.Schema({vol.Required(CONF_PHONE): str})
+
+    @staticmethod
+    def _phone_default_for_form(
+        user_input, saved_phone: str | None,
+    ) -> str | None:
+        if user_input is not None:
+            attempt = str(user_input.get(CONF_PHONE) or "").strip()
+            return attempt or None
+        saved = str(saved_phone or "").strip()
+        return saved or None
 
     def _entry_cloud(self, entry) -> dict:
         return dict(entry.data.get(CONF_CLOUD_TOKENS) or {})
@@ -97,7 +109,15 @@ class _CloudSmsLoginMixin:
         if coordinator is not None:
             await coordinator.async_apply_cloud_tokens(tokens)
 
-    async def _sms_phone_step(self, user_input, cloud: dict, *, step_id: str, code_step):
+    async def _sms_phone_step(
+        self,
+        user_input,
+        cloud: dict,
+        *,
+        step_id: str,
+        code_step,
+        saved_phone: str | None = None,
+    ):
         errors: dict = {}
         if user_input is not None:
             phone = str(user_input.get(CONF_PHONE) or "").strip()
@@ -113,8 +133,11 @@ class _CloudSmsLoginMixin:
                 else:
                     self._phone = phone
                     return await code_step()
+        default_phone = self._phone_default_for_form(user_input, saved_phone)
         return self.async_show_form(
-            step_id=step_id, data_schema=_flow_schema(self._phone_schema()), errors=errors
+            step_id=step_id,
+            data_schema=_flow_schema(self._phone_schema(default_phone)),
+            errors=errors,
         )
 
     async def _sms_code_step(self, user_input, cloud: dict, *, step_id: str, on_success):
@@ -257,16 +280,20 @@ class BmcE6ConfigFlow(config_entries.ConfigFlow, _CloudSmsLoginMixin, domain=DOM
     async def async_step_reauth_phone(self, user_input=None):
         entry = self._get_reauth_entry()
         return await self._sms_phone_step(
-            user_input, self._entry_cloud(entry),
-            step_id="reauth_phone", code_step=self.async_step_reauth_code,
+            user_input,
+            self._entry_cloud(entry),
+            step_id="reauth_phone",
+            code_step=self.async_step_reauth_code,
+            saved_phone=entry.data.get(CONF_PHONE),
         )
 
     async def _reauth_finish(self, tokens: dict):
         entry = self._get_reauth_entry()
         await self._apply_cloud_tokens(entry, tokens)
-        return self.async_update_and_abort(
-            entry, data_updates={CONF_CLOUD_TOKENS: tokens},
-        )
+        data_updates: dict = {CONF_CLOUD_TOKENS: tokens}
+        if self._phone:
+            data_updates[CONF_PHONE] = self._phone
+        return self.async_update_and_abort(entry, data_updates=data_updates)
 
     async def async_step_reauth_code(self, user_input=None):
         entry = self._get_reauth_entry()
@@ -293,12 +320,18 @@ class BmcE6OptionsFlow(config_entries.OptionsFlow, _CloudSmsLoginMixin):
         if not cloud.get("base_url") or not cloud.get("terminal_id"):
             return self.async_abort(reason="cloud_not_configured")
         return await self._sms_phone_step(
-            user_input, cloud, step_id="init", code_step=self.async_step_code,
+            user_input,
+            cloud,
+            step_id="init",
+            code_step=self.async_step_code,
+            saved_phone=self._entry.data.get(CONF_PHONE),
         )
 
     async def _options_finish(self, tokens: dict):
         new_data = dict(self._entry.data)
         new_data[CONF_CLOUD_TOKENS] = tokens
+        if self._phone:
+            new_data[CONF_PHONE] = self._phone
         self.hass.config_entries.async_update_entry(self._entry, data=new_data)
         await self._apply_cloud_tokens(self._entry, tokens)
         return self.async_create_entry(title="", data={})
