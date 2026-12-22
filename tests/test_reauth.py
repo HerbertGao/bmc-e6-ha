@@ -76,6 +76,7 @@ _ensure_ha_stubs()
 
 from bmc_e6.config_flow import (  # noqa: E402
     BmcE6ConfigFlow,
+    BmcE6OptionsFlow,
     _CloudSmsLoginMixin,
     _tokens_after_sms_login,
 )
@@ -165,6 +166,35 @@ class SmsStepTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["type"], "form")
         self.assertEqual(result["step_id"], "reauth_phone")
 
+    async def test_phone_step_prefills_saved_number(self):
+        probe = _SmsProbe(hass=MagicMock())
+        cloud = _cloud_entry_data()[CONF_CLOUD_TOKENS]
+
+        with (
+            patch("bmc_e6.config_flow.send_login_sms", new_callable=AsyncMock),
+            patch.object(probe, "_phone_schema", wraps=probe._phone_schema) as schema_fn,
+        ):
+            await probe._sms_phone_step(
+                None,
+                cloud,
+                step_id="reauth_phone",
+                code_step=AsyncMock(),
+                saved_phone="13900139000",
+            )
+
+        schema_fn.assert_called_once_with("13900139000")
+
+    def test_phone_default_for_form(self):
+        self.assertIsNone(_CloudSmsLoginMixin._phone_default_for_form(None, None))
+        self.assertEqual(
+            _CloudSmsLoginMixin._phone_default_for_form(None, "13900139000"),
+            "13900139000",
+        )
+        self.assertEqual(
+            _CloudSmsLoginMixin._phone_default_for_form({CONF_PHONE: "13800138000"}, "139"),
+            "13800138000",
+        )
+
     async def test_phone_submit_sends_sms_once(self):
         probe = _SmsProbe(hass=MagicMock())
         cloud = _cloud_entry_data()[CONF_CLOUD_TOKENS]
@@ -200,13 +230,82 @@ class ConfigFlowReauthTests(unittest.IsolatedAsyncioTestCase):
             entry.data[CONF_CLOUD_TOKENS],
             {"accessToken": "NEW", "refreshToken": "NREF", "expiresIn": 3600},
         )
+        flow._phone = "13800138000"
         await flow._reauth_finish(tokens)
 
         flow._apply_cloud_tokens.assert_awaited_once_with(entry, tokens)
         flow.async_update_and_abort.assert_called_once_with(
-            entry, data_updates={CONF_CLOUD_TOKENS: tokens},
+            entry,
+            data_updates={
+                CONF_CLOUD_TOKENS: tokens,
+                CONF_PHONE: "13800138000",
+            },
         )
         flow.hass.config_entries.async_create_entry.assert_not_called()
+
+    async def test_reauth_finish_without_phone_omits_phone_key(self):
+        entry = MagicMock()
+        entry.data = {**_cloud_entry_data(), CONF_PHONE: "13800138000"}
+
+        flow = BmcE6ConfigFlow()
+        flow.hass = MagicMock()
+        flow._get_reauth_entry = Mock(return_value=entry)
+        flow._apply_cloud_tokens = AsyncMock()
+        flow.async_update_and_abort = Mock(return_value={"type": "create_entry"})
+        flow._phone = None
+
+        tokens = _tokens_after_sms_login(
+            entry.data[CONF_CLOUD_TOKENS],
+            {"accessToken": "NEW", "refreshToken": "NREF", "expiresIn": 3600},
+        )
+        await flow._reauth_finish(tokens)
+
+        flow.async_update_and_abort.assert_called_once_with(
+            entry, data_updates={CONF_CLOUD_TOKENS: tokens},
+        )
+
+
+class OptionsFlowPhoneTests(unittest.IsolatedAsyncioTestCase):
+    async def test_sms_code_failure_does_not_persist_phone(self):
+        probe = _SmsProbe(hass=MagicMock())
+        probe._phone = "13800138000"
+        on_success = AsyncMock()
+        cloud = _cloud_entry_data()[CONF_CLOUD_TOKENS]
+
+        with patch(
+            "bmc_e6.config_flow.login_with_sms_code",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("bad code"),
+        ):
+            result = await probe._sms_code_step(
+                {"code": "000000"},
+                cloud,
+                step_id="code",
+                on_success=on_success,
+            )
+
+        self.assertEqual(result["type"], "form")
+        on_success.assert_not_called()
+
+    async def test_options_finish_persists_phone(self):
+        entry = MagicMock()
+        entry.data = _cloud_entry_data()
+
+        flow = BmcE6OptionsFlow(entry)
+        flow.hass = MagicMock()
+        flow._phone = "13800138000"
+        flow._apply_cloud_tokens = AsyncMock()
+        flow.async_create_entry = Mock(return_value={"type": "create_entry"})
+
+        tokens = _tokens_after_sms_login(
+            entry.data[CONF_CLOUD_TOKENS],
+            {"accessToken": "NEW", "refreshToken": "NREF", "expiresIn": 3600},
+        )
+        await flow._options_finish(tokens)
+
+        flow.hass.config_entries.async_update_entry.assert_called_once()
+        new_data = flow.hass.config_entries.async_update_entry.call_args.kwargs["data"]
+        self.assertEqual(new_data[CONF_PHONE], "13800138000")
 
 
 if __name__ == "__main__":
